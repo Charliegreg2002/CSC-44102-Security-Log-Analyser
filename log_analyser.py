@@ -4,6 +4,23 @@ from datetime import datetime
 from datetime import datetime, timedelta
 
 def load_logs(filename):
+
+    """
+    Read and validate login records from a CSV file.
+
+    Checks that required columns exist and validates each record's
+    timestamp, username, IP address and login status.
+
+    Invalid records are rejected with their row number and reason.
+    Duplicate records are reported but retained for analysis.
+
+    Args:
+        filename (str): Path to the CSV file.
+
+    Returns:
+        list: Valid login records stored as dictionaries.
+    """
+    
     records = []
     seen_records = set()
     with open(filename, "r", newline="", encoding="utf-8") as file:
@@ -79,7 +96,21 @@ def valid_status(status):
 
     return status.strip().upper() in ("SUCCESS", "FAILED")
 
+# Filters the imported records to return only failed login attempts.
+# Successful logins are excluded from further security analysis.
+
 def get_failed_logins(records):
+
+    """
+    Return only failed login records.
+
+    Args:
+        records (list): Validated login records.
+
+    Returns:
+        list: Records with a FAILED login status.
+    """
+
     failed = []
 
     for record in records:
@@ -88,7 +119,24 @@ def get_failed_logins(records):
 
     return failed
 
+# Groups failed login attempts by their username and IP address.
+# A dictionary stores the groups, using a tuple as each key.
+# This allows the analyser to examine each username/IP pair separately.
+
 def group_failed_logins(records):
+
+    """
+    Group failed logins by username and IP address.
+
+    Uses a dictionary with (username, IP address) tuples as keys.
+
+    Args:
+        records (list): Validated login records.
+
+    Returns:
+        dict: Failed login records grouped by username and IP.
+    """
+
     grouped = {}
 
     for record in get_failed_logins(records):
@@ -101,7 +149,38 @@ def group_failed_logins(records):
 
     return grouped
 
+# Detects repeated failed login attempts within a five-minute window.
+# Records are sorted chronologically for each username/IP pair.
+#
+# Two pointers are used to move through the timestamps efficiently.
+# Attempts outside the five-minute window are excluded.
+#
+# Detection thresholds:
+# 3-4 failures = WARNING
+# 5+ failures  = URGENT
+#
+# Duplicate login records are included in the failure counts.
+
 def detect_failed_logins(records):
+
+    """
+    Detect repeated failed login attempts within five minutes.
+
+    Uses a sliding-window algorithm to count failures for each
+    username and IP address combination.
+
+    Three or four failures generate a WARNING.
+    Five or more failures generate an URGENT alert.
+
+    Duplicate login records are included in the calculations.
+
+    Args:
+        records (list): Validated login records.
+
+    Returns:
+        list: Dictionaries describing detected security alerts.
+    """
+
     grouped = group_failed_logins(records)
     alerts = []
 
@@ -138,6 +217,23 @@ def detect_failed_logins(records):
     return alerts
 
 def search_logs(records, username="", ip_address=""):
+
+    """
+    Search login records using optional username and IP filters.
+
+    Username matching is case-insensitive and allows partial matches.
+    IP address matching requires an exact match.
+
+    Args:
+        records (list): Validated login records.
+        username (str): Optional username search text.
+        ip_address (str): Optional IP address filter.
+
+    Returns:
+        list: Login records matching both supplied filters.
+    """
+
+
     results = []
 
     username = username.strip().lower()
@@ -160,6 +256,22 @@ def search_logs(records, username="", ip_address=""):
     return results
 
 def export_alerts(alerts, filename):
+
+    """
+    Write detected security alerts to a CSV report.
+
+    The report includes usernames, IP addresses, failure counts,
+    severity levels and the beginning and end of each alert window.
+
+    Args:
+        alerts (list): Security alert dictionaries.
+        filename (str): Destination CSV file path.
+
+    Returns:
+        int: Number of alerts exported.
+    """
+
+
     fieldnames = [
         "username",
         "ip_address",
