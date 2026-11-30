@@ -1,6 +1,7 @@
 import csv
 import ipaddress
 from datetime import datetime
+from datetime import datetime, timedelta
 
 def load_logs(filename):
     records = []
@@ -77,3 +78,103 @@ def valid_status(status):
         return False
 
     return status.strip().upper() in ("SUCCESS", "FAILED")
+
+def get_failed_logins(records):
+    failed = []
+
+    for record in records:
+        if record["status"].strip().upper() == "FAILED":
+            failed.append(record)
+
+    return failed
+
+def group_failed_logins(records):
+    grouped = {}
+
+    for record in get_failed_logins(records):
+        key = (record["username"], record["ip_address"])
+
+        if key not in grouped:
+            grouped[key] = []
+
+        grouped[key].append(record)
+
+    return grouped
+
+def detect_failed_logins(records):
+    grouped = group_failed_logins(records)
+    alerts = []
+
+    for (username, ip_address), attempts in grouped.items():
+        times = sorted(
+            datetime.strptime(record["timestamp"], "%Y-%m-%d %H:%M:%S")
+            for record in attempts
+        )
+
+        left = 0
+
+        for right in range(len(times)):
+            while times[right] - times[left] > timedelta(minutes=5):
+                left += 1
+
+            count = right - left + 1
+
+            if count >= 5:
+                level = "URGENT"
+            elif count >= 3:
+                level = "WARNING"
+            else:
+                continue
+
+            alerts.append({
+                "username": username,
+                "ip_address": ip_address,
+                "attempts": count,
+                "level": level,
+                "start_time": times[left],
+                "end_time": times[right]
+            })
+
+    return alerts
+
+def search_logs(records, username="", ip_address=""):
+    results = []
+
+    username = username.strip().lower()
+    ip_address = ip_address.strip()
+
+    for record in records:
+        username_matches = (
+            not username
+            or username in record["username"].lower()
+        )
+
+        ip_matches = (
+            not ip_address
+            or ip_address == record["ip_address"]
+        )
+
+        if username_matches and ip_matches:
+            results.append(record)
+
+    return results
+
+def export_alerts(alerts, filename):
+    fieldnames = [
+        "username",
+        "ip_address",
+        "attempts",
+        "level",
+        "start_time",
+        "end_time"
+    ]
+
+    with open(filename, "w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+
+        writer.writeheader()
+
+        for alert in alerts:
+            writer.writerow(alert)
+
+    return len(alerts)
